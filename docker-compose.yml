@@ -1,9 +1,14 @@
-# Local PostgreSQL for the after-sales business and action tables only
-# (aftersales/pg/schema.sql). Sessions, traces and evals stay on SQLite.
+# GroundedAgent full stack: PostgreSQL + API + web UI.
 #
-#   docker compose up -d
+#   Copy-Item .env.example .env       # once; set the LLM provider / key there
+#   docker compose up -d --build --wait
+#   -> UI http://127.0.0.1:8080   API http://127.0.0.1:8000/docs
+#
+# PostgreSQL only (for running the API from a local venv, as before):
+#   docker compose up -d postgres
 #   $env:AFTERSALES_DB_URL = "postgresql://aftersales:aftersales-dev@127.0.0.1:55432/aftersales"
 #
+# Sessions, traces and evals stay on SQLite (in the api-data volume).
 # Port and credentials are local development values; override them in .env
 # (see .env.example). Nothing here is a production setting.
 services:
@@ -25,5 +30,63 @@ services:
       timeout: 3s
       retries: 30
 
+  # Chat model from ./.env (an OpenAI-compatible API such as Bailian/DeepSeek,
+  # or Ollama). Embeddings (bge-m3) use Ollama on the host if it is running;
+  # otherwise knowledge retrieval falls back to BM25.
+  api:
+    build: .
+    image: groundedagent-api:dev
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      AFTERSALES_DB_URL: postgresql://${AFTERSALES_PG_USER:-aftersales}:${AFTERSALES_PG_PASSWORD:-aftersales-dev}@postgres:5432/${AFTERSALES_PG_DB:-aftersales}
+      AFTERSALES_DATA_DIR: /data
+      AFTERSALES_KB_EMBED_CACHE: /data/embed-cache
+      # Chat model: values come from ./.env (copy .env.example). With
+      # LLM_PROVIDER=deepseek the OpenAI-compatible backend (DeepSeek, or
+      # Bailian via DEEPSEEK_BASE_URL) is used; its API key is read only from
+      # the mounted .env file (llm_provider.py never reads it from the env).
+      LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
+      LLM_TIMEOUT: ${LLM_TIMEOUT:-180}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-}
+      LLM_DOTENV: /run/secrets/llm.env
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      OLLAMA_CHAT_MODEL: ${OLLAMA_CHAT_MODEL:-qwen3:4b}
+      AFTERSALES_KB_OLLAMA_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      # Unset = the built-in development secret (the API logs a warning).
+      JWT_SECRET: ${JWT_SECRET:-compose-local-dev-jwt-secret-change-me-0123456789}
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - api-data:/data
+      # Must exist (copy .env.example to .env); mounted read-only for the API key.
+      - type: bind
+        source: ./.env
+        target: /run/secrets/llm.env
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  web:
+    build: ./frontend
+    image: groundedagent-web:dev
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:80"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+
 volumes:
   aftersales-pg-data:
+  api-data:
