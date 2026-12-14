@@ -1,0 +1,53 @@
+# Non-secret settings. The API reads them as environment variables (envFrom).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+  namespace: groundedagent
+data:
+  # Chat model. "deepseek" = the OpenAI-compatible backend; here it points at
+  # Alibaba Cloud Bailian. The API key is NOT here: llm_provider.py reads it
+  # only from a .env file, mounted from the Secret "llm-dotenv" (see README).
+  # Set LLM_PROVIDER to "ollama" to use the host's Ollama instead.
+  LLM_PROVIDER: "deepseek"
+  DEEPSEEK_BASE_URL: "https://dashscope.aliyuncs.com/compatible-mode/v1"
+  DEEPSEEK_MODEL: "qwen-plus"
+  LLM_DOTENV: "/etc/llm/.env"
+  LLM_TIMEOUT: "180"
+  # Ollama runs on the Windows host (GPU, models already pulled). Docker Desktop
+  # makes the host reachable as host.docker.internal, also from kind pods.
+  OLLAMA_BASE_URL: "http://host.docker.internal:11434"
+  OLLAMA_CHAT_MODEL: "qwen3:4b"
+  AFTERSALES_KB_OLLAMA_URL: "http://host.docker.internal:11434"
+  # SQLite sessions/checkpoints/users + embedding cache, on the api PVC.
+  AFTERSALES_DATA_DIR: "/data"
+  AFTERSALES_KB_EMBED_CACHE: "/data/embed-cache"
+---
+# nginx site config for the web Deployment (same content as deploy/nginx.conf).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nginx-config
+  namespace: groundedagent
+data:
+  default.conf: |
+    server {
+        listen 80;
+        server_name _;
+        root /usr/share/nginx/html;
+
+        location ~ ^/(api|auth)(/|$) {
+            proxy_pass http://api:8000;
+            proxy_http_version 1.1;
+            proxy_set_header Host $host;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header Connection "";
+            proxy_buffering off;
+            proxy_read_timeout 600s;
+            client_max_body_size 10m;
+        }
+
+        location / {
+            try_files $uri $uri/ /index.html;
+        }
+    }

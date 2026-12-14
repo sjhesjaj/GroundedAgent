@@ -1,0 +1,42 @@
+# Vue frontend served by nginx; proxies /api and /auth to the api Service.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: groundedagent
+  labels: { app: web }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: web }
+  template:
+    metadata:
+      labels: { app: web }
+    spec:
+      containers:
+        - name: web
+          image: groundedagent-web:dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 80
+          volumeMounts:
+            - name: nginx-config
+              mountPath: /etc/nginx/conf.d
+          readinessProbe:
+            httpGet: { path: /, port: 80 }
+            periodSeconds: 5
+      volumes:
+        - name: nginx-config
+          configMap:
+            name: nginx-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: groundedagent
+spec:
+  selector: { app: web }
+  ports:
+    - port: 80
+      targetPort: 80

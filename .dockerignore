@@ -1,0 +1,22 @@
+# Keep the API build context small. eval/ and eval_v2/ stay: the runtime imports
+# eval_v2 and reads eval/v2/spec.
+.git
+.venv
+**/__pycache__
+**/*.pyc
+.env
+.env.*
+data
+.cache
+.aftersales-demo*
+tmp
+output
+frontend
+docs
+tests
+evaluation_runs
+eval/artifacts
+k8s
+deploy
+Dockerfile
+docker-compose.yml
